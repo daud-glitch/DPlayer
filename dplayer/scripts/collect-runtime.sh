@@ -24,3 +24,12 @@ for package in "${!packages[@]}"; do
     cp "$license" "$dest/licenses/msys2/$package/$(basename "$license")"
   done < <(pacman -Qlq "$package" | grep '/share/licenses/' || true)
 done | sort > "$dest/runtime-packages.txt"
+
+# Record the exact installed package bases and versions for source review.
+for package in "${!packages[@]}"; do
+  version=$(pacman -Q "$package" | cut -d" " -f2)
+  desc="/var/lib/pacman/local/$package-$version/desc"
+  base=$(awk '$0=="%BASE%"{getline;print;exit}' "$desc")
+  [[ -n "$base" ]] || base="$package"
+  printf "%s\t%s\t%s\t%s\n" "$package" "$version" "$base" "https://repo.msys2.org/mingw/sources/$base-${version#*:}.src.tar.zst"
+done | sort > "$dest/runtime-source-inventory.tsv"

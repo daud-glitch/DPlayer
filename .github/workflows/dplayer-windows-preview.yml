@@ -105,7 +105,7 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item dplayer/out/installer/*.exe $out
           Compress-Archive -Path dplayer/out/publish/* -DestinationPath "$out/DPlayer-Portable-0.1.0-x64.zip"
-          Copy-Item dplayer/out/publish/runtime-packages.txt $out
+          Copy-Item dplayer/out/publish/runtime-packages.txt,dplayer/out/publish/runtime-source-inventory.tsv $out
           Copy-Item dplayer/NOTICE.md $out
           Get-ChildItem $out -File | Sort-Object Name | ForEach-Object { "$( (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" } | Set-Content "$out/SHA256SUMS.txt" -Encoding ascii
       - name: Upload validated preview packages
