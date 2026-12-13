@@ -9,6 +9,11 @@ on:
     tags:
       - 'v0.*'
     paths-ignore:
+      - 'dplayer/**'
+      - '.github/workflows/dplayer-windows-preview.yml'
+      - '.github/workflows/build.yml'
+      - '.github/workflows/fuzz.yml'
+      - '.pre-commit-config.yaml'
       - 'DOCS/**'
       - 'TOOLS/lua/**'
       - '.editorconfig'
@@ -21,6 +26,11 @@ on:
   pull_request:
     branches: [master]
     paths-ignore:
+      - 'dplayer/**'
+      - '.github/workflows/dplayer-windows-preview.yml'
+      - '.github/workflows/build.yml'
+      - '.github/workflows/fuzz.yml'
+      - '.pre-commit-config.yaml'
       - 'DOCS/**'
       - 'TOOLS/lua/**'
       - '.editorconfig'
