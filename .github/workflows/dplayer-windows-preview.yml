@@ -1,0 +1,119 @@
+name: DPlayer Windows preview
+on:
+  push:
+    paths:
+      - 'dplayer/**'
+      - '.github/workflows/dplayer-windows-preview.yml'
+  pull_request:
+    paths:
+      - 'dplayer/**'
+      - '.github/workflows/dplayer-windows-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-mpv mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-ffmpeg
+      - name: Compile DPlayer
+        shell: powershell
+        run: |
+          & ./dplayer/scripts/icon.ps1
+          dotnet publish dplayer/src/DPlayer.csproj -c Release -r win-x64 --self-contained true -o dplayer/out/publish
+          if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
+      - name: Collect playback runtime
+        shell: msys2 {0}
+        run: bash dplayer/scripts/collect-runtime.sh dplayer/out/publish
+      - name: Preserve license notices
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE.GPL,LICENSE.LGPL,Copyright -Destination dplayer/out/publish/licenses/
+          Copy-Item dplayer/NOTICE.md dplayer/out/publish/
+      - name: Create test audio
+        shell: pwsh
+        run: python -c "import wave; w=wave.open('dplayer/out/test.wav','wb'); w.setparams((1,2,8000,8000,'NONE','not compressed')); w.writeframes(bytes(64000)); w.close()"
+      - name: Create synthetic video fixture
+        shell: msys2 {0}
+        run: |
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=24 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 5 -c:v mpeg4 -c:a aac dplayer/out/test.mp4
+      - name: Playback smoke test
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'dplayer/out/publish/DPlayer.exe').Path
+          $audio = (Resolve-Path 'dplayer/out/test.wav').Path
+          $p = Start-Process -FilePath $exe -ArgumentList @('--smoke-test', ('"' + $audio + '"')) -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Playback smoke test failed: $($p.ExitCode)" }
+      - name: Video decode and timeline smoke test
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'dplayer/out/publish/DPlayer.exe').Path
+          $video = (Resolve-Path 'dplayer/out/test.mp4').Path
+          $p = Start-Process -FilePath $exe -ArgumentList @('--video-test', ('"' + $video + '"')) -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Video test failed: $($p.ExitCode)" }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup install failed' }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" dplayer/installer/DPlayer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+      - name: Validate installation and desktop shortcut
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path 'dplayer/out/installer/DPlayer-Setup-0.1.0-x64.exe').Path
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS=desktopicon' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Setup failed: $($p.ExitCode)" }
+          $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+          if (-not (Test-Path (Join-Path $desktop 'DPlayer.lnk'))) { throw 'Desktop shortcut missing' }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\DPlayer\DPlayer.exe'
+          if (-not (Test-Path $installed)) { throw 'Installed application missing' }
+          $audio = (Resolve-Path 'dplayer/out/test.wav').Path
+          $p = Start-Process -FilePath $installed -ArgumentList @('--smoke-test', ('"' + $audio + '"')) -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Installed playback failed: $($p.ExitCode)" }
+      - name: Installed GUI video playback
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\DPlayer\DPlayer.exe'
+          $video = (Resolve-Path 'dplayer/out/test.mp4').Path
+          $p = Start-Process -FilePath $exe -ArgumentList @('--gui-test', ('"' + $video + '"')) -PassThru
+          if (-not $p.WaitForExit(45000)) { $p.Kill(); throw 'GUI playback timed out' }
+          if ($p.ExitCode -ne 0) { throw "GUI playback test failed: $($p.ExitCode)" }
+      - name: Verify uninstall
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\DPlayer'
+          $uninstaller = Get-ChildItem $dir -Filter 'unins*.exe' | Select-Object -First 1
+          if (-not $uninstaller) { throw 'Uninstaller missing' }
+          $p = Start-Process -FilePath $uninstaller.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw 'Uninstall failed' }
+          if (Test-Path (Join-Path $dir 'DPlayer.exe')) { throw 'Application still installed' }
+          if (Test-Path (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'DPlayer.lnk')) { throw 'Shortcut not removed' }
+      - name: Package preview downloads
+        shell: pwsh
+        run: |
+          $out = 'dplayer/out/dist'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item dplayer/out/installer/*.exe $out
+          Compress-Archive -Path dplayer/out/publish/* -DestinationPath "$out/DPlayer-Portable-0.1.0-x64.zip"
+          Copy-Item dplayer/out/publish/runtime-packages.txt $out
+          Copy-Item dplayer/NOTICE.md $out
+          Get-ChildItem $out -File | Sort-Object Name | ForEach-Object { "$( (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" } | Set-Content "$out/SHA256SUMS.txt" -Encoding ascii
+      - name: Upload validated preview packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: DPlayer-Windows-v0.1.0-preview
+          path: dplayer/out/dist/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Release gate
+        run: echo "Preview validation only. No public binary publication until license provenance and signing are reviewed."

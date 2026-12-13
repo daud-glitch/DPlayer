@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${MSYSTEM:-} == UCRT64 ]] || exit 1
+dest="$1"
+mkdir -p "$dest" "$dest/licenses/msys2"
+declare -A seen=() packages=()
+queue=(libmpv-2.dll)
+while ((${#queue[@]})); do
+  dll=${queue[0]}; queue=("${queue[@]:1}")
+  key=${dll,,}; [[ -z ${seen[$key]+x} ]] || continue
+  seen[$key]=1
+  src=$(find /ucrt64/bin -maxdepth 1 -iname "$dll" -print -quit)
+  [[ -n "$src" ]] || continue
+  cp "$src" "$dest/"
+  package=$(pacman -Qoq "$src"); packages[$package]=1
+  while IFS= read -r dep; do [[ -z "$dep" ]] || queue+=("$dep"); done < <(objdump -p "$src" | awk '/DLL Name:/ {print $3}')
+done
+[[ -f "$dest/libmpv-2.dll" ]]
+for package in "${!packages[@]}"; do
+  pacman -Q "$package"
+  while IFS= read -r license; do
+    [[ -f "$license" ]] || continue
+    mkdir -p "$dest/licenses/msys2/$package"
+    cp "$license" "$dest/licenses/msys2/$package/$(basename "$license")"
+  done < <(pacman -Qlq "$package" | grep '/share/licenses/' || true)
+done | sort > "$dest/runtime-packages.txt"

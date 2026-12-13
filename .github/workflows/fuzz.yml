@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [master]
     paths-ignore:
+        - 'dplayer/**'
+        - '.github/workflows/dplayer-windows-preview.yml'
         - 'DOCS/**'
         - 'TOOLS/lua/**'
         - '.editorconfig'

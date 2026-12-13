@@ -19,5 +19,5 @@ repos:
   rev: v2.4.3
   hooks:
     - id: codespell
-      args: ["--ignore-words-list", "ALS,als,datas,DNE,enew,HDA,numer,ontop,optionA,Paeth,pathc,inout,requestor"]
+      args: ["--ignore-words-list", "ALS,als,datas,DNE,enew,HDA,numer,ontop,optionA,Paeth,pathc,inout,requestor,DoubleClick"]
       exclude: ^(etc/menu.conf|misc/language.c)$
